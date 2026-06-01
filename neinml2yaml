@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""
+neinml2yaml — NEINML ↔ YAML converter
+
+This script reads NEINML or YAML data and writes the converted
+representation.  In normal mode (the default) it expects NEINML and
+outputs YAML; when the ``--reverse`` flag is provided it expects
+YAML and outputs NEINML.
+
+NEINML is a simple visible‑indent variant of YAML where indentation
+depth is encoded as a leading integer on each line.  For example:
+
+    Thing:
+    2OtherThing:
+    4Name: Hans
+
+becomes YAML with two‑space indentation:
+
+    Thing:
+      OtherThing:
+        Name: Hans
+
+Use ``--levels`` to interpret the leading integer as an *indentation
+level* rather than a literal count of spaces.  You can adjust the
+indentation width per level via ``--tabstop`` (default 2).
+
+The converter operates line‑by‑line and preserves blank lines and
+comment lines starting with ``#`` (after stripping leading whitespace).
+
+Usage examples:
+
+Convert NEINML to YAML (default):
+
+    neinml2yaml input.neinml > output.yaml
+
+Convert NEINML expressed in levels to YAML with four‑space indents:
+
+    neinml2yaml --levels --tabstop 4 input.neinml > output.yaml
+
+Convert YAML back into NEINML:
+
+    neinml2yaml --reverse input.yaml > roundtrip.neinml
+
+Author: Community contribution
+License: CC0 1.0
+"""
+
+import argparse
+import sys
+import re
+import pathlib
+
+# Regular expressions for parsing
+_NEIN_RE = re.compile(r'^(\s*)(\d+)(\s*)(.*)$')  # leading ws, digits, optional ws, rest
+_YAML_RE = re.compile(r'^([ \t]+)(.*)$')           # leading spaces or tabs
+
+
+def _nein_to_yaml_line(line: str, levels: bool, tabstop: int) -> str:
+    """Convert a single NEINML line into YAML.
+
+    If the line begins with a digit after optional leading whitespace,
+    interpret that digit as indentation either in spaces or levels.
+    In levels mode each digit is multiplied by tabstop spaces.
+
+    Comments and blank lines are preserved verbatim.
+    """
+    # Preserve blank lines and pure comments
+    stripped = line.strip()
+    if not stripped:
+        return line
+    if stripped.startswith('#'):
+        return line
+
+    m = _NEIN_RE.match(line)
+    if not m:
+        # No leading number; pass through unchanged
+        return line
+    lead_ws, digits, mid_ws, rest = m.groups()
+    try:
+        n = int(digits)
+    except ValueError:
+        return line
+    width = (n * tabstop) if levels else n
+    return f"{lead_ws}{' ' * width}{rest}\n"
+
+
+def _yaml_to_nein_line(line: str, tabstop: int) -> str:
+    """Convert a single YAML line into NEINML.
+
+    Leading spaces (and tabs) are counted and replaced with their
+    count.  Tabs are expanded according to the tabstop.  Comments and
+    blank lines are preserved.
+    """
+    stripped = line.strip()
+    if not stripped:
+        return line
+    if stripped.startswith('#'):
+        return line
+
+    m = _YAML_RE.match(line)
+    if not m:
+        return line
+    lead, rest = m.groups()
+    # Expand tabs using Python's tab expansion semantics
+    lead_expanded = lead.expandtabs(tabstop)
+    nspaces = len(lead_expanded)
+    return f"{nspaces}{rest}\n"
+
+
+def _convert_text(text: str, reverse: bool, levels: bool, tabstop: int) -> str:
+    """Convert an entire text block between NEINML and YAML."""
+    lines = text.splitlines(keepends=False)
+    out_lines = []
+    if reverse:
+        for ln in lines:
+            out_lines.append(_yaml_to_nein_line(ln, tabstop))
+    else:
+        for ln in lines:
+            out_lines.append(_nein_to_yaml_line(ln, levels, tabstop))
+    return ''.join(out_lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for the command-line interface."""
+    parser = argparse.ArgumentParser(description="Convert NEINML ↔ YAML")
+    parser.add_argument(
+        'files', nargs='*', help="Input files (read from stdin if omitted)"
+    )
+    parser.add_argument(
+        '--reverse', action='store_true',
+        help="Interpret input as YAML and output NEINML"
+    )
+    parser.add_argument(
+        '--levels', action='store_true',
+        help="Interpret numbers as indentation levels instead of literal spaces"
+    )
+    parser.add_argument(
+        '--tabstop', type=int, default=2,
+        help="Number of spaces per indentation level when using --levels (default: 2)"
+    )
+    parser.add_argument(
+        '--inplace', action='store_true',
+        help="Edit files in place (only for NEINML→YAML conversion); do not write to stdout"
+    )
+    args = parser.parse_args(argv)
+
+    # Safety check: --inplace cannot be combined with --reverse or reading from stdin
+    if args.inplace and (args.reverse or not args.files):
+        parser.error("--inplace requires NEINML→YAML conversion and explicit files")
+
+    if args.files:
+        for fn in args.files:
+            path = pathlib.Path(fn)
+            data = path.read_text(encoding='utf-8', errors='replace')
+            converted = _convert_text(data, reverse=args.reverse, levels=args.levels, tabstop=args.tabstop)
+            if args.inplace:
+                path.write_text(converted, encoding='utf-8')
+            else:
+                sys.stdout.write(converted)
+        return 0
+    else:
+        data = sys.stdin.read()
+        result = _convert_text(data, reverse=args.reverse, levels=args.levels, tabstop=args.tabstop)
+        sys.stdout.write(result)
+        return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

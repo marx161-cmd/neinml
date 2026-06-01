@@ -1,0 +1,7 @@
+Thing:
+  OtherThing:
+    Name: Hans
+    Age: 42
+  Items:
+    - bread
+    - water

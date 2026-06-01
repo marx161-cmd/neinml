@@ -1,0 +1,15 @@
+[project]
+name = "neinml"
+version = "0.1.0"
+description = "Visible‑indent YAML variant converter and examples"
+authors = [ { name = "Anonymous" } ]
+license = "CC0-1.0"
+readme = "README.md"
+requires-python = ">=3.7"
+
+[project.scripts]
+neinml2yaml = "neinml2yaml:main"
+
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
